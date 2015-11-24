@@ -4,6 +4,8 @@ BSP (board support packages) are used by VisualGDB to simplify creating projects
 * Compiler flags for all of them (e.g. -mcpu=cortex-m4)
 * Drivers provided by the device manufacturer
 * Linker scripts
+* Startup files containing the default interrupt handlers
+* Vendor-provided system initialization file (usually containing the SystemInit() function)
 * Example projects
 * Definitions of peripheral registers 
 
@@ -17,6 +19,38 @@ Then it does the following:
 * Copies the relevant sources from the SDK to the output folder
 * Parses the header files from the SDK to build a list of hardware registers
 * Generates the linker scripts for the devices
+* Parses the interrupt vectors and generates the startup files
 * Copies sample projects to the output directory
 * Produces an XML file containing the information about all devices, flags and examples
+
+# Families, rules and copy jobs
+A typical BSP generator consists of a C# program that generates the BSP and a set of XML files containing generation rules. The devices are usually split into families where each family has its own rules file. Each rules file directly reflects the contents of a FamilyDefinition object. See the SourceCopyTools.cs file for the full list of fields. 
+
+For example, let's assume that the vendor-provided SDK contains the following files:
+drivers\adc\adc.h
+drivers\adc\adc.c
+drivers\dac\dac.h
+drivers\dac\dac.c
+unused\header.h
+system\system.c
+system\system_experimental.c
+
+Let's also assume that all files except for system_experimental.c need to be included in the project for the device and that drivers\adc and drivers\adc need to be listed in the include directory lists. Instead of specifying this logic in the C# code, we can define a copy job with the following parameters:
+* Source folder: $$BSPGEN:INPUT_DIR$$
+* Destination folder: SDK
+* Files to copy: *
+* Auto include mask: -unused\*;*.h
+* Project inclusion mask: -*experimental;*.c;*.h
+
+Defining this job in a rules file for a family and calling GenerateFamilyObject() for that family from the C# code will automatically copy the files to the output directory, add directories containing .h files (except for the "unused" directory) to the include directory list and include everything except the experimental file into the Visual Studio project template.
+
+## File conditions
+Sometimes some of the sources from the SDK are mutually exclusive. E.g. assume that the SDK contains the following files:
+drivers\spi_hw.c
+drivers\spi_sw.c
+
+Both files define the spi_init() function, so only one of them can be added to the project at the same time.
+The way to handle this with the BSP framework is to define a configurable property via a FamilyDefinition/ConfigurableProperties element. E.g. we can define an enumerable property called com.sysprogs.demo_bsp.spi_mode with 2 possible values: Hardware (internal value = hw) and Software (internal value = sw). Then we can add the following conditions to the copy job:
+* \\spi_hw.c: $$com.sysprogs.demo_bsp.spi_mode$$ == hw
+* \\spi_sw.c: $$com.sysprogs.demo_bsp.spi_mode$$ == sw
 
